@@ -1,0 +1,294 @@
+---
+name: if-lang
+description: >-
+  Guide and reference for writing, organizing, linting, and testing Interactive
+  Fiction games in the `if-lang` (`.if`) scripting language. Use when creating
+  or editing `.if` game files (rooms, objects, commands, aliases, custom words,
+  callbacks, or config).
+---
+
+# `if-lang` Scripting Guide
+
+`if-lang` is a line-oriented, indentation-sensitive DSL backed by a right-to-left Forth-like value stack and plain-text state persistence (`save/<game>/_current.if`).
+
+---
+
+## 1. Project Layout (`data/`)
+
+```text
+data/
+├── rooms/
+│   ├── _main.if          # Default starting room (#_main)
+│   └── <room>.if         # Room scripts (#<room>)
+├── objects/              # Global objects & parent templates (<object>.if) or objects.if
+├── commands.if           # Global player commands (or commands/<cmd>.if)
+├── aliases.if            # Synonym groups separated by blank lines (or aliases/*.if)
+├── variables.if          # Global persistent variables ($ name value)
+├── config.if             # Engine settings ($ _start_room, $ _prompt, etc.)
+├── words/                # Custom reusable Forth words (<word>.if)
+├── callbacks/            # Lifecycle hooks (onLoad.if, beforeInput.if, afterInput.if, ...)
+└── server/               # Custom web UI (index.html, CSS, images, audio)
+```
+
+---
+
+## 2. Line Prefixes & Text Formatting
+
+Plain lines print directly with a trailing newline. Blocks use consistent leading indentation (spaces or tabs).
+
+| Prefix | Meaning | Example |
+| :--- | :--- | :--- |
+| `'` | Comment (ignored) | `' Room setup` |
+| `..` | End of line: omit newline (prints space). Start of line: join to previous line. Alone: blank line | `Hello ..` / `..` |
+| `\n` | Explicit extra newline token inside text | `\n` |
+| `@` | Object definition (`@ name`, `@ red_key`, `@ key, red`, `@ chair < furniture`) | `@ brass_key, small` |
+| `!` | Command definition (room, object, or global) | `! take` |
+| `:` | Script line (clears stack before running) | `: goto #kitchen` |
+| `;` | Script line (preserves caller stack; use in `words/*.if`) | `; +` |
+| `?` | Conditional `if` block (runs indented lines if top of stack is `true`) | `? player_has @key` |
+| `~` | Conditional `else` (bare `~`) or `elseif` (`~ <cond>`) at same indent as `?` | `~ = 1 $$door_open` |
+| `%` | While loop (repeats indented block while condition is `true`) | `% > &hp 0` |
+| `%var` | Iterator loop over space-separated values or `a..b` ranges | `%i 1..3` / `%item "a" "b"` |
+| `>` | Multiple-choice prompt with indented numbered/labeled options | `> What do you do?` |
+| `$` | Persistent variable declaration (`$ name value`) or inline reference (`$name`) | `$ gold 10` |
+| `&` | Temporary variable declaration (`& name value`), cleared each turn | `& roll 0` |
+| `#` | Room reference | `#kitchen` |
+
+**Inline variable interpolation:** Plain text resolves `$var`, `$$var`, `&var`, and `#room$var` **per whitespace-delimited token**. Punctuation attached directly to a variable name breaks lookup—separate it with `..`:
+```if
+You have $gold .. coins!
+```
+
+---
+
+## 3. Stack Execution Model & Critical Gotchas
+
+Script lines (`:` and `;`) evaluate tokens **from right to left** onto a typed string stack.
+
+### Operand Order (Read Left-to-Right Carefully)
+Because tokens are pushed right-to-left, binary words pop their **left** operand first (`a`) and **right** operand second (`b`):
+- `set`: `: set $var <value>` (or `: set $$gold + 5 $$gold`) — key first, value expression second.
+- `-` and `/`: compute **`right - left`** for `-`, and **`left / right`** for `/`:
+  - `: set $$gold - 3 $$gold` → `$$gold - 3` (subtracts `3` from `$$gold`).
+  - `: print / 10 2` → `10 / 2` = `5`.
+- `>`, `<`, `>=`, `<=`: compute **`left op right`**:
+  - `? >= $$gold 3` → `$$gold >= 3`.
+- `random`, `input_number`, `input_float`: order-independent (engine swaps if `min > max`), inclusive.
+
+### Strict Type Rules
+- **Rooms** must have `#`: `: goto #hallway`
+- **Objects** must have `@`: `: player_take @key`, `? player_has @key`, `: player_drop @key`, `: player_use @key`, `: object_hide @key`
+- **`#_hidden` room sentinel**: Hides objects from all rooms; `goto #_hidden` is rejected with an error.
+- **Strings** in script lines must be double-quoted: `: set $name "Lukas"`, `%x "north" "south"`
+- **Booleans** are unquoted `true` or `false` (`not`, `and`, `or`, `and_all`, `or_all`, `and_n`, `or_n`; conditions expect `Boolean`).
+- **Loop & routine early exit:** `break`, `continue`, and `return` exit active loops (`%`/`%var`), commands, `_enter`/`_exit` hooks, or custom words (`words/*.if`). (`return` inside a custom word exits only that custom word.)
+
+---
+
+## 4. Built-in Words Reference
+
+| Category | Word | Usage / Stack Effect | Notes |
+| :--- | :--- | :--- | :--- |
+| **Game** | `goto` | `: goto #room` | Moves player to room (runs `_exit` / `_enter` + body) |
+| | `look` | `: look` | Re-runs current room body (without `_enter`/`_exit`) |
+| | `save` / `load` | `: save ["slot"]` / `: load "slot"` | Saves or loads game state |
+| | `reset` / `quit` | `: reset` / `: quit` | Resets state / exits engine |
+| | `stack_clear` | `: stack_clear` | Clears the stack |
+| | `break` / `continue` / `return` | `: break` / `: continue` / `: return` | Early loop/command/custom-word control flow |
+| **Stack** | `print` | `: print <val>` | Pops and prints value |
+| | `stack` | `: stack` | Prints stack contents (debug) |
+| | `stack_size` | `stack_size` → `<int>` | Pushes current stack length |
+| | `dup` / `drop` / `swap` / `over` | stack manipulation | Duplicates, pops, swaps top two, or copies 2nd item |
+| **Logic/Math** | `not`, `and`, `or` | `and <b1> <b2>` → `<bool>` | Boolean negation, AND, OR |
+| | `and_all`, `or_all` | `and_all <b1>..<bN>` → `<bool>` | AND/OR all booleans currently on the stack (use rightmost or inside clean `:` lines) |
+| | `and_n`, `or_n` | `and_n <N> <b1>..<bN>` → `<bool>` | Pop count `N`, then AND/OR `N` booleans (safe to compose mid-expression) |
+| | `=`, `!=` | `= <v1> <v2>` → `<bool>` | Compares resolved values |
+| | `>`, `<`, `>=`, `<=` | `>= <n1> <n2>` → `<bool>` | Numeric comparison (`n1 op n2`) |
+| | `+`, `*` | `+ <n1> <n2>` → `<num>` | Addition / multiplication |
+| | `-` | `- <subtrahend> <minuend>` → `<num>` | Computes `minuend - subtrahend` |
+| | `/`, `mod` | `mod <n1> <n2>` → `<num>` | Computes `n1 / n2` and `n1 % n2` |
+| | `min`, `max`, `floor`, `abs` | `min <n1> <n2>` / `floor <n>` / `abs <n>` | Min, max, floor (int in Z-code), absolute value |
+| | `random`, `pick` | `random <min> <max>` / `pick <N> <v1>..<vN>` | Random integer or random choice from N items |
+| **Strings** | `str_concat`, `str_contains` | `str_concat <a> <b>` / `str_contains <h> <n>` | Concatenation and substring check |
+| | `str_len`, `str_lower`, `str_upper` | `str_len <s>` / `str_lower <s>` / `str_upper <s>` | Rune length and case conversion (`ÄÖÜ`/`äöü`) |
+| **Variables** | `set` | `: set $key <value>` | Writes `$` / `$$` / `#r$v` / `&tmp` (errors on `$_`) |
+| | `get` | `get <key>` → `<val>` | Resolves variable key onto stack |
+| **Inventory** | `player_take` | `: player_take @item` | Adds 1 to inventory, sets `$_location` to `_inventory` |
+| | `player_drop` | `: player_drop @item` | Removes 1 from inventory, sets `$_location` to current room |
+| | `player_use` | `: player_use @item` | Decrements inventory count by 1 |
+| | `player_has` | `player_has @item` → `<bool>` | True if in `_inventory` and `$_amount > 0` |
+| | `player_inventory` | `: player_inventory` | Prints inventory list |
+| **Objects** | `object_move` | `: object_move @obj #room` | Moves object to `#room` (or `#_hidden`), resets amount |
+| | `object_hide` / `object_show` | `: object_hide @obj` / `: object_show @obj` | Moves to `#_hidden` or restores to home room |
+| **MUD** | `mud_*` | `mud_say`, `mud_emote`, `mud_whisper`, `mud_give`, `mud_online`, `mud_login`, `mud_logout`, `mud_create_user`, `mud_delete_user`, `mud_change_username`, `mud_change_password` | Multiplayer script words |
+| **Input** | `input` | `input` → `<string>` | Reads full line (quoted string) |
+| | `input_word` | `input_word` → `<word>` | Loops until single word entered |
+| | `input_number` | `input_number <min> <max>` → `<int>` | Loops until integer in `[min, max]` |
+| | `input_float` | `input_float <min> <max>` → `<num>` | Loops until float in `[min, max]` |
+| | `input_password` | `input_password` → `<hash>` | Masked input; pushes hashed string |
+
+### Custom Words (`data/words/<name>.if`)
+Create reusable words as `.if` files in `words/`. Use `;` instead of `:` so caller stack arguments are preserved:
+```if
+' data/words/add_gold.if  (usage: : add_gold 5)
+; set $$gold + $$gold
+```
+
+---
+
+## 5. Variables, Scoping & System Variables
+
+Declare persistent defaults with `$ name value` (top-level `variables.if`, room level, or inside `@ object`). Declare turn-scoped temporary variables with `& name value` (reset at the end of each turn).
+
+- **`$var`** — Bubble-up read & write (`set`): Command Placeholder → Active `%var` Loop → Local Object → Room → Global Object → Global (`config.if` / `variables.if`). Declared globals in `variables.if` are updated anywhere with plain `: set $var <val>` unless shadowed locally; brand-new undeclared `$var` writes default to current scope (`#room@obj$var`, `#room$var`, or `$var`).
+- **`$$var`** — Explicit global (`variables.if` / `config.if`), only needed to bypass a same-named local room/object variable.
+- **`#room$var`**, **`@obj$var`**, **`@@obj$var`**, **`#room@obj$var`** — Targeted room/object variables.
+- **`&var`** — In-memory temporary variable (turn lifetime).
+
+**Read-only system variables (`$_*`):**
+- `$_room` (current room, e.g. `#kitchen`), `$_location` (`_inventory`, `#room`, or `#_hidden`), `$_amount` (inventory count), `$_taken` (`"true"` if ever taken), `$_mud` (`"true"` / `"false"`), `$_input` (trimmed raw input line for the current turn).
+- Config keys in `config.if`: `_start_room` (`"#_main"`), `_language` (`"EN"`), `_prompt` (`"> "`), `_message_unknown_command`, `_message_empty_input`, `_message_inventory_empty`, `_message_inventory_header`, `_choice_control_codes` (`false`).
+
+---
+
+## 6. Objects, Commands & Aliases
+
+### Objects (`@`)
+```if
+@ brass_key, small tarnished
+    A heavy brass key.
+    $ polished 0
+
+    ! take
+    ! grab
+        ? not player_has @brass_key
+            : player_take @brass_key
+            You pocket the key.
+        ~
+            You already have it.
+
+@ chair < furniture
+    A creaky oak chair.
+```
+- `_` in `@ red_key` marks mandatory words (`red` AND `key` required, any order).
+- Words after `,` (`@ key, small brass`) are optional adjectives that boost match score for disambiguation.
+- Stack multiple `@` lines to alias an object; use `< parent` to inherit commands/properties from `objects/<parent>.if`.
+
+### Commands (`!`) & Lifecycle Hooks
+- Matching is **bag-of-words** (order-independent) and resolves synonyms via `aliases.if`.
+- Resolution order: (1) visible/moved-in objects in room, (2) objects in `_inventory`, (3) room commands, (4) `commands/` / `commands.if`.
+- Commands prefixed with `_` (such as `! _enter`, `! _exit`) are internal and never triggered by player input. `! _enter` runs before the room body on game start/reset and `goto`; `! _exit` runs on the old room before `goto` switches rooms.
+- Stack multiple `!` lines to share one handler body.
+- Capture dynamic arguments with `<number$var>`, `<word$var>`, `<object$var>`, and `<text$var>` (remaining unused tokens joined with single spaces):
+  ```if
+  ! buy <number$qty> <word$item>
+      You ask for $qty $item .. .
+  ! sayto <object$target> <text$msg>
+      You say to $target .. : "$msg"
+  ```
+
+### Aliases (`aliases.if`)
+Group synonymous words into paragraphs separated by blank lines:
+```if
+take
+grab
+pick
+
+examine
+inspect
+x
+```
+
+---
+
+## 7. Control Flow & Choices
+
+```if
+' If / Elseif / Else (must align at identical indentation)
+? = 0 $$gate_open
+    The iron gate is locked.
+~ = 1 $$gate_open
+    The gate stands ajar.
+~
+    The gate lies shattered.
+
+' While loop
+& tries 3
+% > &tries 0
+    Tries left: &tries
+    : set &tries - 1 &tries
+
+' Iterator loop
+%i 1..3
+    Step $i
+
+' Multiple-choice menu (supports conditional `? <cond>` and `0` auto-numbering; skips if 0 visible)
+> What do you ask?
+    0 Ask about the key ? player_has @rusty_key
+        "Check the well," he whispers.
+    0 Leave
+        You step back.
+```
+
+---
+
+## 8. Callbacks & Web Control Codes
+
+- **Callbacks (`data/callbacks/<name>.if`):** `onLoad.if`, `beforeInput.if`, `afterInput.if`, `beforeOutput.if`, `afterOutput.if`, `beforeKnownCommand.if`, `afterKnownCommand.if`, `beforeUnknownCommand.if`, `afterUnknownCommand.if`.
+- **Web control codes** (place alone on a line; hidden in CLI, interpreted by web clients):
+  - `[[SHOW_CANVAS <w> <h>]]`, `[[HIDE_CANVAS]]`, `[[CLEAR_CANVAS <color>]]`
+  - `[[IMAGE <path> <x> <y>]]` (draws on canvas if shown, otherwise inserts inline `<img>`, relative to `data/server/`)
+  - `[[PLAY_MUSIC <path>]]`, `[[STOP_MUSIC]]`, `[[PLAY_SOUND <path>]]`
+  - Register custom tags/parsers in the browser shell via `IFShell.registerTag` / `IFShell.registerTagParser` / `window.IF_TAGS`.
+
+---
+
+## 9. Authoring & Verification Workflow
+
+1. **Scaffold:** `if --new mygame`
+2. **Validate statically:** `if --check mygame` (verifies `#room` targets, `@object` / `< parent` definitions, unknown words, stack underflows, read-only `$_` writes, orphan `~`, and `!` placeholders).
+3. **Playtest:** `if -game mygame` (CLI) or `if --server -game mygame` (web UI). Dev builds support `--debug` for live `$var` inspection, `#room` teleporting, and `_stack`.
+4. **Compile (optional):** `if --zcode`, `if --glulx`, `if --c`, or `if --js` (ES5 UMD JS + optional bundled HTML).
+
+---
+
+## 10. Minimal Complete Room Example (`data/rooms/_main.if`)
+
+```if
+' Starting courtyard
+You stand in a quiet stone courtyard.
+? = 0 $$door_open
+    To the north, an oak door is bolted shut.
+~
+    The northern oak door stands open.
+\n
+Exits: north.
+
+! north
+    ? = 1 $$door_open
+        : goto #hallway
+    ~
+        The oak door is locked.
+
+@ rusty_key, small iron
+    A cold iron key resting on the flagstones.
+    ! take
+        ? not player_has @rusty_key
+            : player_take @rusty_key
+            You pick up the rusty key.
+        ~
+            You already carry it.
+
+@ oak_door, heavy
+    A reinforced oak door with an iron keyhole.
+    ! unlock
+    ! open
+        ? = 1 $$door_open
+            It is already open.
+        ~ player_has @rusty_key
+            : set $$door_open 1
+            : player_use @rusty_key
+            The iron lock clicks open!
+        ~
+            You need the right key.
+```
