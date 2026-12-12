@@ -118,11 +118,16 @@ Because tokens are pushed right-to-left, binary words pop their **left** operand
 | **Inventory** | `player_take` | `: player_take @item` | Adds 1 to inventory, sets `$_location` to `_inventory` |
 | | `player_drop` | `: player_drop @item` | Removes 1 from inventory, sets `$_location` to current room |
 | | `player_use` | `: player_use @item` | Decrements inventory count by 1 |
-| | `player_has` | `player_has @item` → `<bool>` | True if in `_inventory` and `$_amount > 0` |
+| | `player_has` | `player_has @item` → `<bool>` | True if in `_inventory` with `$_amount > 0`, or anywhere inside a carried container (transitive) |
 | | `exists` | `exists <ref>` → `<bool>` | True if defined: `#room`, `@obj` (anywhere), or a variable (`$var`/`@obj$var`/`#room$var`, bubble-up). `&temp` holding a constructed ref string resolves first (dynamic-key test). Silent: never prints errors. |
-| | `player_inventory` | `: player_inventory` | Prints inventory list |
-| **Objects** | `object_move` | `: object_move @obj #room` | Moves object to `#room` (or `#_hidden`), resets amount |
+| | `player_inventory_print` | `: player_inventory_print` | Prints inventory list (bare name per item, `name (xN)` when amount > 1) |
+| | `player_inventory` | `%item player_inventory` | Pushes direct inventory item refs (first on top) for `%var` loops (e.g. `: player_drop $item` drops all); bare name = stack (default) |
+| **Objects** | `object_move` | `: object_move @obj #room` / `: object_move @obj @parent` | Moves object to a `#room`, `#_hidden`, `_inventory`, or inside another object; resets amount; rejects cycles |
 | | `object_hide` / `object_show` | `: object_hide @obj` / `: object_show @obj` | Moves to `#_hidden` or restores to home room |
+| | `object_parent` | `object_parent @obj` → `<parent>` | Direct parent: `@parent`, `#room`, `_inventory`, `#_hidden` (state beats authored `$ _location`) |
+| | `object_inside` | `object_inside @obj @ancestor` → `<bool>` | True if ancestor (object/room) is anywhere in the parent chain |
+| | `object_count` / `object_children_print` | `object_count @obj` → `<n>` / `: object_children_print @obj` | Direct-child count / prints direct children like `player_inventory_print` |
+| | `object_children` | `%item object_children @obj` | Pushes all direct-child refs (first on top); `%var` pops the whole stack into its snapshot, so e.g. take-all works with `: player_take $item` in the body. No array type needed. Bare name = stack (default) |
 | **MUD** | `mud_*` | `mud_say`, `mud_emote`, `mud_whisper`, `mud_give`, `mud_online`, `mud_login`, `mud_logout`, `mud_create_user`, `mud_delete_user`, `mud_change_username`, `mud_change_password` | Multiplayer script words |
 | **Input** | `input` | `input` → `<string>` | Reads full line (quoted string) |
 | | `input_word` | `input_word` → `<word>` | Loops until single word entered |
@@ -149,7 +154,7 @@ Declare persistent defaults with `$ name value` (top-level `variables.if`, room 
 - **`&var`** — In-memory temporary variable (turn lifetime).
 
 **Read-only system variables (`$_*`):**
-- `$_room` (current room, e.g. `#kitchen`), `$_object` (`@name` of the object whose command is executing — the self-reference for inherited `< parent` templates, e.g. `: player_take $_object`), `$_location` (`_inventory`, `#room`, or `#_hidden`; only meaningful for `@obj$_location`), `$_amount` (inventory count), `$_taken` (`"true"` if ever taken), `$_mud` (`"true"` / `"false"`), `$_input` (trimmed raw input line for the current turn).
+- `$_room` (current room, e.g. `#kitchen`), `$_object` (`@name` of the object whose command is executing — the self-reference for inherited `< parent` templates, e.g. `: player_take $_object`), `$_location` (parent pointer: `_inventory`, `#room`, `#_hidden`, or another object `@parent`/`#room@parent`; only meaningful for `@obj$_location`. Declare a starting parent with `$ _location @chest` in the object definition — state written by movement words overrides it. Scope follows the chain transitively and stops at closed containers (`$open false`); declare `$ _location` on instances, not `<` templates), `$_amount` (inventory count), `$_taken` (`"true"` if ever taken), `$_mud` (`"true"` / `"false"`), `$_input` (trimmed raw input line for the current turn).
 - Config keys in `config.if`: `_start_room` (`"#_main"`), `_language` (`"EN"`), `_prompt` (`"> "`), `_message_unknown_command`, `_message_empty_input`, `_message_inventory_empty`, `_message_inventory_header`, `_choice_control_codes` (`false`).
 
 ---
@@ -175,7 +180,7 @@ Declare persistent defaults with `$ name value` (top-level `variables.if`, room 
 ```
 - `_` in `@ red_key` marks mandatory words (`red` AND `key` required, any order).
 - Words after `,` (`@ key, small brass`) are optional adjectives that boost match score for disambiguation.
-- Stack multiple `@` lines to alias an object; use `< parent` to inherit commands/properties from `objects/<parent>.if`.
+- Stack multiple `@` lines to give one object alternative names (nicknames): consecutive `@` lines at the same indent (blank lines/comments between them do not split the group) share one body/commands/variables, each line keeping its own mandatory + optional (`,`) words. The first line is always canonical (put `< parent` there, like stacked `!` whose first line is primary) — all state (`$_location`/`$_amount`, inventory display, `$_object`) lives under the canonical name, and scripts/input may use any name interchangeably (`player_take @brolly`, `: set @umbrella$polished 1`, `player_has @regenschirm` all hit the same object). Identical in Go + C/JS/Z-code/Glulx (conformance `20_object_aliases`). Use `< parent` to inherit commands/properties from `objects/<parent>.if`. (`aliases.if` is different: it equates single *words* everywhere in the game.)
 
 ### Commands (`!`) & Lifecycle Hooks
 - Matching is **bag-of-words** (order-independent) and resolves synonyms via `aliases.if`.
