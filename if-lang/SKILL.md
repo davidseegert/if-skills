@@ -30,6 +30,8 @@ data/
 └── server/               # Custom web UI (index.html, CSS, images, audio)
 ```
 
+Automated tests live **outside** `data/`, in a sibling `test/` folder at the project root (`data/`, `save/`, `test/`), as `*.iftest` files — see §9.
+
 ---
 
 ## 2. Line Prefixes & Text Formatting
@@ -39,7 +41,7 @@ Plain lines print directly with a trailing newline. Blocks use consistent leadin
 | Prefix | Meaning | Example |
 | :--- | :--- | :--- |
 | `'` | Comment (ignored) | `' Room setup` |
-| `..` | End of line: omit newline (prints space). Start of line: join to previous line. Alone: blank line | `Hello ..` / `..` |
+| `..` | End of line: suppress newline, next line continues with a space. Mid-line: **remove space** (glues words; use before punctuation). Start of line: join to previous line. Alone on a line: blank line | `Hello ..` / `$gold .. !` / `..` |
 | `\n` | Explicit extra newline token inside text | `\n` |
 | `@` | Object definition (`@ name`, `@ red_key`, `@ key, red`, `@ chair < furniture`) | `@ brass_key, small` |
 | `!` | Command definition (room, object, or global) | `! take` |
@@ -54,7 +56,7 @@ Plain lines print directly with a trailing newline. Blocks use consistent leadin
 | `&` | Temporary variable declaration (`& name value`), cleared each turn | `& roll 0` |
 | `#` | Room reference | `#kitchen` |
 
-**Inline variable interpolation:** Plain text resolves `$var`, `$$var`, `&var`, and `#room$var` **per whitespace-delimited token**. Punctuation attached directly to a variable name breaks lookup—separate it with `..`:
+**Inline variable interpolation:** Plain text resolves `$var`, `$$var`, `&var`, and `#room$var` **per whitespace-delimited token**. Punctuation attached directly to a variable name breaks lookup—separate it with a mid-line `..`, which **removes** the space so the punctuation glues to the value:
 ```if
 You have $gold .. coins!
 ```
@@ -68,8 +70,8 @@ Script lines (`:` and `;`) evaluate tokens **from right to left** onto a typed s
 ### Operand Order (Read Left-to-Right Carefully)
 Because tokens are pushed right-to-left, binary words pop their **left** operand first (`a`) and **right** operand second (`b`):
 - `set`: `: set $var <value>` (or `: set $$gold + 5 $$gold`) — key first, value expression second.
-- `-` and `/`: compute **`right - left`** for `-`, and **`left / right`** for `/`:
-  - `: set $$gold - 3 $$gold` → `$$gold - 3` (subtracts `3` from `$$gold`).
+- `-` and `/`: compute **`left - right`** for `-`, and **`left / right`** for `/`:
+  - `: set $$gold - $$gold 3` → `$$gold - 3` (subtracts `3` from `$$gold`).
   - `: print / 10 2` → `10 / 2` = `5`.
 - `>`, `<`, `>=`, `<=`: compute **`left op right`**:
   - `? >= $$gold 3` → `$$gold >= 3`.
@@ -105,7 +107,7 @@ Because tokens are pushed right-to-left, binary words pop their **left** operand
 | | `=`, `!=` | `= <v1> <v2>` → `<bool>` | Compares resolved values |
 | | `>`, `<`, `>=`, `<=` | `>= <n1> <n2>` → `<bool>` | Numeric comparison (`n1 op n2`) |
 | | `+`, `*` | `+ <n1> <n2>` → `<num>` | Addition / multiplication |
-| | `-` | `- <subtrahend> <minuend>` → `<num>` | Computes `minuend - subtrahend` |
+| | `-` | `- <minuend> <subtrahend>` → `<num>` | Computes `minuend - subtrahend` (`n1 - n2`, left-to-right) |
 | | `/`, `mod` | `mod <n1> <n2>` → `<num>` | Computes `n1 / n2` and `n1 % n2` |
 | | `min`, `max`, `floor`, `abs` | `min <n1> <n2>` / `floor <n>` / `abs <n>` | Min, max, floor (int in Z-code), absolute value |
 | | `random`, `pick` | `random <min> <max>` / `pick <N> <v1>..<vN>` | Random integer or random choice from N items |
@@ -117,6 +119,7 @@ Because tokens are pushed right-to-left, binary words pop their **left** operand
 | | `player_drop` | `: player_drop @item` | Removes 1 from inventory, sets `$_location` to current room |
 | | `player_use` | `: player_use @item` | Decrements inventory count by 1 |
 | | `player_has` | `player_has @item` → `<bool>` | True if in `_inventory` and `$_amount > 0` |
+| | `exists` | `exists <ref>` → `<bool>` | True if defined: `#room`, `@obj` (anywhere), or a variable (`$var`/`@obj$var`/`#room$var`, bubble-up). `&temp` holding a constructed ref string resolves first (dynamic-key test). Silent: never prints errors. |
 | | `player_inventory` | `: player_inventory` | Prints inventory list |
 | **Objects** | `object_move` | `: object_move @obj #room` | Moves object to `#room` (or `#_hidden`), resets amount |
 | | `object_hide` / `object_show` | `: object_hide @obj` / `: object_show @obj` | Moves to `#_hidden` or restores to home room |
@@ -146,7 +149,7 @@ Declare persistent defaults with `$ name value` (top-level `variables.if`, room 
 - **`&var`** — In-memory temporary variable (turn lifetime).
 
 **Read-only system variables (`$_*`):**
-- `$_room` (current room, e.g. `#kitchen`), `$_location` (`_inventory`, `#room`, or `#_hidden`), `$_amount` (inventory count), `$_taken` (`"true"` if ever taken), `$_mud` (`"true"` / `"false"`), `$_input` (trimmed raw input line for the current turn).
+- `$_room` (current room, e.g. `#kitchen`), `$_object` (`@name` of the object whose command is executing — the self-reference for inherited `< parent` templates, e.g. `: player_take $_object`), `$_location` (`_inventory`, `#room`, or `#_hidden`; only meaningful for `@obj$_location`), `$_amount` (inventory count), `$_taken` (`"true"` if ever taken), `$_mud` (`"true"` / `"false"`), `$_input` (trimmed raw input line for the current turn).
 - Config keys in `config.if`: `_start_room` (`"#_main"`), `_language` (`"EN"`), `_prompt` (`"> "`), `_message_unknown_command`, `_message_empty_input`, `_message_inventory_empty`, `_message_inventory_header`, `_choice_control_codes` (`false`).
 
 ---
@@ -216,7 +219,7 @@ x
 & tries 3
 % > &tries 0
     Tries left: &tries
-    : set &tries - 1 &tries
+    : set &tries - &tries 1
 
 ' Iterator loop
 %i 1..3
@@ -235,6 +238,7 @@ x
 ## 8. Callbacks & Web Control Codes
 
 - **Callbacks (`data/callbacks/<name>.if`):** `onLoad.if`, `beforeInput.if`, `afterInput.if`, `beforeOutput.if`, `afterOutput.if`, `beforeKnownCommand.if`, `afterKnownCommand.if`, `beforeUnknownCommand.if`, `afterUnknownCommand.if`.
+- **Raw text blocks** `[[RAW]]` … `[[/RAW]]` (each alone on a line): content prints verbatim — leading whitespace is literal (not structure), blank lines are preserved, content lines are never parsed as directives/objects/commands. The opener's indentation decides placement (e.g. inside a `?` branch); content may start at column 0. Terminator matched by trimmed content. `$vars` still interpolate per token; `..` glue and `\n` escapes are not processed inside. Use for ASCII maps/tables/aligned text.
 - **Web control codes** (place alone on a line; hidden in CLI, interpreted by web clients):
   - `[[SHOW_CANVAS <w> <h>]]`, `[[HIDE_CANVAS]]`, `[[CLEAR_CANVAS <color>]]`
   - `[[IMAGE <path> <x> <y>]]` (draws on canvas if shown, otherwise inserts inline `<img>`, relative to `data/server/`)
@@ -248,7 +252,31 @@ x
 1. **Scaffold:** `if --new mygame`
 2. **Validate statically:** `if --check mygame` (verifies `#room` targets, `@object` / `< parent` definitions, unknown words, stack underflows, read-only `$_` writes, orphan `~`, and `!` placeholders).
 3. **Playtest:** `if -game mygame` (CLI) or `if --server -game mygame` (web UI). Dev builds support `--debug` for live `$var` inspection, `#room` teleporting, and `_stack`.
-4. **Compile (optional):** `if --zcode`, `if --glulx`, `if --c`, or `if --js` (ES5 UMD JS + optional bundled HTML).
+4. **Test:** `if --test -game mygame` runs all `.iftest` files found recursively in the `test/` folder next to `data/` (override with `--test-dir <dir>` or a positional file/folder). Exit code `0` = all passed, `1` = any failure. See "Story tests (`.iftest`)" below.
+5. **Compile (optional):** `if --zcode`, `if --glulx`, `if --c`, or `if --js` (ES5 UMD JS + optional bundled HTML).
+
+### Story tests (`.iftest`)
+
+Each test runs on a fresh engine with an in-memory save (player saves are never touched). Inside a `TEST` block, indented lines are directives (keywords are case-insensitive; uppercase is the documented style):
+
+```if
+TEST ada_bread_job
+    : set $$gold 0
+    : player_take @bread
+    : goto #widow_light
+    INPUT give bread to ada
+    OUTPUT Tomas job done
+    EXPECT = 1 $$job_stage
+    EXPECT = 12 $$gold
+```
+
+- `:`, `;`, `$`, `&` lines **arrange** state with normal script words (their output is discarded); `%` blocks are fed to the interpreter whole.
+- `INPUT <text>` feeds one player turn through the normal pipeline. If the turn blocks on a choice menu (`>` prompt), the next `INPUT` line answers it (by number, label, or text; invalid answers re-prompt), mirroring stdin lines in the CLI — only `OUTPUT`/`EXPECT` lines may intervene between the triggering and answering `INPUT`.
+- `OUTPUT <text>` asserts the output since the previous `INPUT` contains the text, in order (moving cursor). Bare `OUTPUT` collects following deeper-indented lines, one check per line.
+- `EXPECT <condition>` evaluates a stack condition exactly like a `?` line (right-to-left, must push a boolean), e.g. `EXPECT = 12 $$gold`, `EXPECT player_has @bread`. Failures report line number, condition, and values of mentioned `$variables`.
+- `?` / `~` at any level conditionally gate arrange/input/output/expect lines; a new `?` starts a new chain, `~` continues it.
+- Unlike `.if`, plain text is **not** allowed at test level — only special lines are (game text appears only as `OUTPUT` payload or inside `%` arrange blocks). Use `'` comments for annotation; any other plain line fails the test.
+- First failure stops its test; other tests still run. `--test` runs the Go engine only — multi-backend verification lives in the engine repo's conformance suite (`testdata/conformance/`).
 
 ---
 
