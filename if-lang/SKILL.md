@@ -120,7 +120,7 @@ Because tokens are pushed right-to-left, binary words pop their **left** operand
 | | `player_use` | `: player_use @item` | Decrements inventory count by 1 |
 | | `player_has` | `player_has @item` → `<bool>` | True if in `_inventory` with `$_amount > 0`, or anywhere inside a carried container (transitive) |
 | | `exists` | `exists <ref>` → `<bool>` | True if defined: `#room`, `@obj` (anywhere), or a variable (`$var`/`@obj$var`/`#room$var`, bubble-up). `&temp` holding a constructed ref string resolves first (dynamic-key test). Silent: never prints errors. |
-| | `player_inventory_print` | `: player_inventory_print` | Prints inventory list (bare name per item, `name (xN)` when amount > 1) |
+| | `player_inventory_print` | `: player_inventory_print` | Prints inventory list (bare name per item, `name (xN)` when amount > 1; displayed names render `_` as spaces, e.g. `@silver_key` → `silver key`) |
 | | `player_inventory` | `%item player_inventory` | Pushes direct inventory item refs (first on top) for `%var` loops (e.g. `: player_drop $item` drops all); bare name = stack (default) |
 | **Objects** | `object_move` | `: object_move @obj #room` / `: object_move @obj @parent` | Moves object to a `#room`, `#_hidden`, `_inventory`, or inside another object; resets amount; rejects cycles |
 | | `object_hide` / `object_show` | `: object_hide @obj` / `: object_show @obj` | Moves to `#_hidden` or restores to home room |
@@ -154,7 +154,7 @@ Declare persistent defaults with `$ name value` (top-level `variables.if`, room 
 - **`&var`** — In-memory temporary variable (turn lifetime).
 
 **Read-only system variables (`$_*`):**
-- `$_room` (current room, e.g. `#kitchen`), `$_object` (`@name` of the object whose command is executing — the self-reference for inherited `< parent` templates, e.g. `: player_take $_object`), `$_location` (parent pointer: `_inventory`, `#room`, `#_hidden`, or another object `@parent`/`#room@parent`; only meaningful for `@obj$_location`. Declare a starting parent with `$ _location @chest` in the object definition — state written by movement words overrides it. Scope follows the chain transitively and stops at closed containers (`$open false`); declare `$ _location` on instances, not `<` templates), `$_amount` (inventory count), `$_taken` (`"true"` if ever taken), `$_mud` (`"true"` / `"false"`), `$_input` (trimmed raw input line for the current turn).
+- `$_room` (current room, e.g. `#kitchen`), `$_object` (`@name` of the object whose command is executing — the self-reference for inherited `< parent` templates, e.g. `: player_take $_object`), `$_location` (parent pointer: `_inventory`, `#room`, `#_hidden`, or another object `@parent`/`#room@parent`; only meaningful for `@obj$_location`. Declare a starting parent with `$ _location @chest` in the object definition — state written by movement words overrides it. Scope follows the chain transitively and stops at closed containers (`$open false`); declare `$ _location` on instances, not `<` templates), `$_amount` (inventory count), `$_taken` (`"true"` if ever taken), `$_mud` (`"true"` / `"false"`), `$_input` (trimmed raw input line for the current turn), `$_focus` (last explicitly referenced object, used as a late fallback when a follow-up command omits the object; cleared on room changes).
 - Config keys in `config.if`: `_start_room` (`"#_main"`), `_language` (`"EN"`), `_prompt` (`"> "`), `_message_unknown_command`, `_message_empty_input`, `_message_inventory_empty`, `_message_inventory_header`, `_choice_control_codes` (`false`).
 
 ---
@@ -243,7 +243,7 @@ x
 ## 8. Callbacks & Web Control Codes
 
 - **Callbacks (`data/callbacks/<name>.if`):** `onLoad.if`, `beforeInput.if`, `afterInput.if`, `beforeOutput.if`, `afterOutput.if`, `beforeKnownCommand.if`, `afterKnownCommand.if`, `beforeUnknownCommand.if`, `afterUnknownCommand.if`.
-- **Raw text blocks** `[[RAW]]` … `[[/RAW]]` (each alone on a line): content prints verbatim — leading whitespace is literal (not structure), blank lines are preserved, content lines are never parsed as directives/objects/commands. The opener's indentation decides placement (e.g. inside a `?` branch); content may start at column 0. Terminator matched by trimmed content. `$vars` still interpolate per token; `..` glue and `\n` escapes are not processed inside. Use for ASCII maps/tables/aligned text.
+- **Preformatted lines** (`|` prefix, after any structural indentation): everything after the `|` prints verbatim — leading whitespace is literal (not structure), a bare `\|` prints a blank line, content is never parsed as directives/objects/commands. The marker's indentation decides placement (e.g. inside a `?` branch like any other line). `$vars` still interpolate per token; `..` glue and `\n` escapes are not processed. Use for ASCII maps/tables/aligned text.
 - **Web control codes** (place alone on a line; hidden in CLI, interpreted by web clients):
   - `[[SHOW_CANVAS <w> <h>]]`, `[[HIDE_CANVAS]]`, `[[CLEAR_CANVAS <color>]]`
   - `[[IMAGE <path> <x> <y>]]` (draws on canvas if shown, otherwise inserts inline `<img>`, relative to `data/server/`)
