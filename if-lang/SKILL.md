@@ -187,6 +187,7 @@ Declare persistent defaults with `$ name value` (top-level `variables.if`, room 
 - Resolution order: (1) visible/moved-in objects in room, (2) objects in `_inventory`, (3) room commands, (4) `commands/` / `commands.if`.
 - Commands prefixed with `_` (such as `! _enter`, `! _exit`) are internal and never triggered by player input. `! _enter` runs before the room body on game start/reset and `goto`; `! _exit` runs on the old room before `goto` switches rooms.
 - Stack multiple `!` lines to share one handler body.
+- Name a specific object in a pattern with `@obj` or `#room@obj`; the token expands to all stacked `@` header names, so `! take @regenschirm` also matches `take brolly`. `@obj` takes the first match (current room → `objects/` → other rooms); `#room@obj` is exact. This is name expansion only (the object need not be present); use `<object$var>` for "whichever accessible object". Use it from room/global commands or for a *different* object — a command inside `@ name` already covers all its names. Identical in Go + C/JS/Z-code/Glulx (conformance `21_object_ref_commands`).
 - Capture dynamic arguments with `<number$var>`, `<word$var>`, `<object$var>`, and `<text$var>` (remaining unused tokens joined with single spaces):
   ```if
   ! buy <number$qty> <word$item>
