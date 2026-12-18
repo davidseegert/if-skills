@@ -25,8 +25,7 @@ data/
 ├── aliases.if            # Synonym groups separated by blank lines (or aliases/*.if)
 ├── variables.if          # Global persistent variables ($ name value)
 ├── config.if             # Engine settings ($ _start_room, $ _prompt, etc.)
-├── words.if / words/     # Global custom ^ words (filenames organizational)
-├── callbacks.if / callbacks/ # Lifecycle ^ hooks (^ on_load, ^ before_input, ^ after_input, ...)
+├── words.if / words/     # Global custom ^ words & ^ _... lifecycle hooks (filenames organizational)
 └── server/               # Custom web UI (index.html, CSS, images, audio)
 ```
 
@@ -45,9 +44,9 @@ Plain lines print directly with a trailing newline. Blocks use consistent leadin
 | `\n` | Explicit extra newline token inside text | `\n` |
 | `@` | Object definition (`@ name`, `@ red_key`, `@ key, red`, `@ chair < furniture`) | `@ brass_key, small` |
 | `!` | Command definition (room, object, or global — player input only) | `! take` |
-| `^` | Custom word / lifecycle hook definition (`^ name`, `^ _enter`, `^ _exit`) or explicit word call (`@obj^word`, `#room^word`) | `^ heal` |
-| `:` | Script line (clears stack before running) | `: goto #kitchen` |
-| `;` | Script line (preserves caller stack; use in `^` words) | `; +` |
+| `^` | Custom word definition (`^ name [&a] [<type&b>]`), lifecycle hook (`^ _enter`), or explicit call (`@obj^word`) | `^ heal &amount` |
+| `:` | Script line (clears current stack / word frame before running) | `: goto #kitchen` |
+| `;` | Script line (preserves current stack; useful for multi-value returns) | `; +` |
 | `?` | Conditional `if` block (runs indented lines if top of stack is `true`) | `? player_has @key` |
 | `~` | Line start: `else` (`~`) / `elseif` (`~ <cond>`); in expressions: word reference (`~word`, `~@obj^word`) | `~ = 1 $$door_open` / `: call ~heal` |
 | `%` | While loop (repeats indented block while condition is `true`) | `% > &hp 0` |
@@ -98,6 +97,7 @@ Because tokens are pushed right-to-left, binary words pop their **left** operand
 | | `reset` / `quit` | `: reset` / `: quit` | Resets state / exits engine |
 | | `stack_clear` | `: stack_clear` | Clears the stack |
 | | `break` / `continue` / `return` | `: break` / `: continue` / `: return` | Early loop/command/custom-word control flow |
+| | `ai` | `: ai "fallback"` | Sets runtime AI mode (`"off"` / `"fallback"` / `"always"`); read via `$$_ai_mode` (no-op without host `if-ai`) |
 | **Stack** | `print` | `: print <val>` | Pops and prints value |
 | | `stack` | `: stack` | Prints stack contents (debug) |
 | | `stack_size` | `stack_size` → `<int>` | Pushes current stack length |
@@ -110,7 +110,7 @@ Because tokens are pushed right-to-left, binary words pop their **left** operand
 | | `+`, `*` | `+ <n1> <n2>` → `<num>` | Addition / multiplication |
 | | `-` | `- <minuend> <subtrahend>` → `<num>` | Computes `minuend - subtrahend` (`n1 - n2`, left-to-right) |
 | | `/`, `mod` | `mod <n1> <n2>` → `<num>` | Computes `n1 / n2` and `n1 % n2` |
-| | `min`, `max`, `floor`, `abs` | `min <n1> <n2>` / `floor <n>` / `abs <n>` | Min, max, floor (int in Z-code), absolute value |
+| | `min`, `max`, `floor`, `abs`, `time_ms` | `min <n1> <n2>` / `floor <n>` / `abs <n>` / `time_ms` | Min, max, floor, absolute value; `time_ms` pushes monotonic elapsed milliseconds, or `-1` on targets without a clock (Z-machine/Glulx) |
 | | `random`, `pick` | `random <min> <max>` / `pick <N> <v1>..<vN>` | Random integer or random choice from N items |
 | **Strings** | `str_concat`, `str_contains` | `str_concat <a> <b>` / `str_contains <h> <n>` | Concatenation and substring check |
 | | `str_len`, `str_lower`, `str_upper` | `str_len <s>` / `str_lower <s>` / `str_upper <s>` | Rune length and case conversion (`ÄÖÜ`/`äöü`) |
@@ -143,11 +143,13 @@ Because tokens are pushed right-to-left, binary words pop their **left** operand
 | | `input_password` | `input_password` → `<hash>` | Masked input; pushes hashed string |
 
 ### Custom Words (`^`), References (`~`), `call`, and `word_of`
-Define reusable words with `^ name` in `words.if`, `words/*.if`, rooms (including `^ _enter` / `^ _exit`), or inside `@ objects` (inherited via `< parent`, overridable by child objects). Use `;` instead of `:` to preserve caller stack arguments:
+Define reusable words with `^ name [params...]` in `words.if`, `words/*.if`, rooms (including `^ _enter` / `^ _exit`), or inside `@ objects` (inherited via `< parent`, overridable by child objects).
+- **Declared inputs & variadic `...`:** Declare fixed inputs with `&var` (any type) or `<type&var>` (`number`, `integer`/`int`, `float`, `string`/`text`, `boolean`/`bool`, `room`, `object`, `word`) on the `^` header. Append trailing `...` (`^ sum ...`, `^ head &a ...`) to move 0+ remaining items from the caller's current stack frame into the word's stack (resolved in caller context before binding fixed inputs). Lifecycle callbacks (`_load`, `_enter`, etc.) cannot declare inputs or `...`. Inside variadic words, use `;` to preserve the received items and `% < 0 stack_size` (not `% > stack_size 0`, since RPN pushes `0` first).
+- **Isolated stack:** Fixed-arity words run on their own empty stack frame (`:` clears only the word's stack, `;` keeps values across lines, leftovers append back onto caller stack); variadic words start with the caller frame's remaining items and keep outer caller frames isolated.
 ```if
 ' data/words.if  (usage: : add_gold 5)
-^ add_gold
-    ; set $$gold + $$gold
+^ add_gold <number&amt>
+    : set $$gold + $$gold &amt
 ```
 - **Direct calls:** bare `name` / `^name` (Object → `< parent` → Room → Global), `^^name` (explicit global), `@obj^name`, `#room^name`, `#room@obj^name`, `@@obj^name`.
 - **References & dynamic dispatch:** `~word` (and `~^^word`, `~@obj^word`, `~#room^word`) pushes a Word reference without executing; `call <~ref>` executes it (preserving remaining stack items); `word_of <@obj|#room> <~name>` resolves dynamically on runtime targets (walking `< parent`, pushes `""` if missing); `exists` checks `~` word refs too.
@@ -165,9 +167,9 @@ Declare persistent defaults with `$ name value` (top-level `variables.if`, room 
 - **`&var`** — In-memory temporary variable (turn lifetime).
 
 **Read-only system variables (`$_*`):**
-- `$_room` (current room, e.g. `#kitchen`), `$_object` (`@name` of the object whose command is executing — the self-reference for inherited `< parent` templates, e.g. `: player_take $_object`), `$_name` (context display name: active object `_name` inside object context, else room `_name`; empty outside context; falls back to humanized canonical id), `$_room_name` / `$_object_name` (current room / active object display names; empty object name outside object context), `$_location` (parent pointer: `_inventory`, `#room`, `#_hidden`, or another object `@parent`/`#room@parent`; only meaningful for `@obj$_location`. Declare a starting parent with `$ _location @chest` in the object definition — state written by movement words overrides it. Scope follows the chain transitively and stops at closed containers (`$open false`); declare `$ _location` on instances, not `<` templates), `$_amount` (inventory count), `$_taken` (`"true"` if ever taken), `$_mud` (`"true"` / `"false"`), `$_input` (trimmed raw input line for the current turn), `$_focus` (last explicitly referenced object, used as a late fallback when a follow-up command omits the object; cleared on room changes).
+- `$_room` (current room, e.g. `#kitchen`), `$_object` (`@name` of the object whose command is executing — the self-reference for inherited `< parent` templates, e.g. `: player_take $_object`), `$_name` (context display name: active object `_name` inside object context, else room `_name`; empty outside context; falls back to humanized canonical id), `$_room_name` / `$_object_name` (current room / active object display names; empty object name outside object context), `$_location` (parent pointer: `_inventory`, `#room`, `#_hidden`, or another object `@parent`/`#room@parent`; only meaningful for `@obj$_location`. Declare a starting parent with `$ _location @chest` in the object definition — state written by movement words overrides it. Scope follows the chain transitively and stops at closed containers (`$open false`); declare `$ _location` on instances, not `<` templates), `$_amount` (inventory count), `$_taken` (`"true"` if ever taken), `$_mud` (`"true"` / `"false"`), `$_go`, `$_js`, `$_c`, `$_z`, `$_glulx` (read-only target flags; exactly one of `$_go`/`$_js`/`$_c`/`$_z`/`$_glulx`/`$_mud` is `"true"` — `$_mud` wins over `$_go` in MUD mode), `$_input` (trimmed raw input line for the current turn), `$_focus` (last explicitly referenced object, used as a late fallback when a follow-up command omits the object; cleared on room changes).
 - **Display-name metadata:** declare `$ _name "Player Label"` in a room or object definition (objects inherit through `< parent`; unset/empty falls back to humanized canonical id, e.g. `@silver_key` → `silver key`, `#dorfplatz` → `dorfplatz`). Never persisted as state and never affects parsing/matching/state keys. Explicit reads: `@obj$_name`, `#room$_name`, `#room@obj$_name`. Inventory, container contents, ambiguity/near-miss labels use display names. Conformance: `27_display_names`.
-- Config keys in `config.if`: `_start_room` (`"#_main"`), `_language` (`"EN"`), `_prompt` (`"> "`), `_choice_control_codes` (`false`), `_pre_control_codes` (`false`). All `_message_*` keys (`_message_unknown_command`, `_message_empty_input`, `_message_inventory_empty`, `_message_inventory_header`, `_message_contents_empty`, `_message_current_room`, `_message_mud_disabled`, `_message_object_not_found`, `_message_cant_do_that`, `_message_missing_object`, `_message_ambiguous`) are **silent when unset** — the engine has no built-in defaults; starter `config.if` files declare English wording. Values are executable one-line `.if` text (`..` glue, `$_room`, `&_command`/`&_object`/`&_objects` temps) or a `~word` reference (e.g. `$ _message_ambiguous ~on_ambiguous` running a `^ on_ambiguous` word from `words.if` / `words/*.if`; inside it, the `ambiguous_objects` word pushes the tied objects). Near-miss messages (`kick duck` → cant-do, `take dragon` → object-not-found, bare `take` → missing-object) fall back to `_message_unknown_command` when unset.
+- Config keys in `config.if`: `_id` (stable game identifier, sanitized; defaults to an 8-character hash when unset; available as `$_id` and used as browser storage namespace `if:<id>:...`), `_start_room` (`"#_main"`), `_language` (`"EN"`), `_prompt` (`"> "`), `_choice_control_codes` (`false`), `_pre_control_codes` (`false`). All `_message_*` keys (`_message_unknown_command`, `_message_empty_input`, `_message_inventory_empty`, `_message_inventory_header`, `_message_contents_empty`, `_message_current_room`, `_message_mud_disabled`, `_message_object_not_found`, `_message_cant_do_that`, `_message_missing_object`, `_message_ambiguous`) are **silent when unset** — the engine has no built-in defaults; starter `config.if` files declare English wording. Values are executable one-line `.if` text (`..` glue, `$_room`, `&_command`/`&_object`/`&_objects` temps) or a `~word` reference (e.g. `$ _message_ambiguous ~on_ambiguous` running a `^ on_ambiguous` word from `words.if` / `words/*.if`; inside it, the `ambiguous_objects` word pushes the tied objects). Near-miss messages (`kick duck` → cant-do, `take dragon` → object-not-found, bare `take` → missing-object) fall back to `_message_unknown_command` when unset.
 
 ---
 
@@ -255,7 +257,7 @@ x
 
 ## 8. Callbacks & Web Control Codes
 
-- **Callbacks (`data/callbacks.if` / `data/callbacks/*.if`):** `snake_case` `^` headers: `^ on_load`, `^ before_input`, `^ after_input`, `^ before_output`, `^ after_output`, `^ before_known_command`, `^ after_known_command`, `^ before_unknown_command`, `^ after_unknown_command`.
+- **Callbacks (`data/words.if` / `data/words/*.if`):** Leading-underscore `^` headers (engine-only, non-callable from scripts): `^ _load`, `^ _before_input`, `^ _after_input`, `^ _before_output`, `^ _after_output`, `^ _before_known_command`, `^ _after_known_command`, `^ _before_unknown_command`, `^ _after_unknown_command`.
 - **Preformatted lines** (`|` prefix, after any structural indentation): everything after the `|` prints verbatim — leading whitespace is literal (not structure), a bare `\|` prints a blank line, content is never parsed as directives/objects/commands. The marker's indentation decides placement (e.g. inside a `?` branch like any other line). `$vars` still interpolate per token; `..` glue and `\n` escapes are not processed. Use for ASCII maps/tables/aligned text. With `_pre_control_codes true`, contiguous emitted preformatted runs are wrapped in standalone `[[PRE_START]]` / `[[PRE_END]]` protocol lines (hidden in CLI; default browser shell renders them as `<pre>`).
 - **Web control codes** (place alone on a line; hidden in CLI, interpreted by web clients):
   - `[[SHOW_CANVAS <w> <h>]]`, `[[HIDE_CANVAS]]`, `[[CLEAR_CANVAS <color>]]`
