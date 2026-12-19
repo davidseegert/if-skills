@@ -109,5 +109,5 @@ go test -C if-lang -race ./...
 
 # Verify embedded & WASM targets when touching FS, storage, web, or encryption code
 go build -C if-lang -tags embedded ./cmd/if-cli
-./wasm.sh
+./wasm.sh if-demos/kontor          # or any game folder / project containing data/
 ```
