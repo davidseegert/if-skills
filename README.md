@@ -25,6 +25,10 @@ ln -s /path/to/if-skill/if-lang ~/.gemini/config/skills/if-lang
 ln -s /path/to/if-skill/if-lang-dev ~/.gemini/config/skills/if-lang-dev
 ```
 
+## License
+
+Licensed under the [MIT License](LICENSE).
+
 ## Ecosystem
 
 | Repository | Description |
