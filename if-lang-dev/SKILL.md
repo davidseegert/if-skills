@@ -21,7 +21,7 @@ Use this checklist whenever modifying `if-lang` syntax, built-in words, runtime 
 | :--- | :---: | :--- |
 | `interactive-fiction/if-lang/` | Yes | Core Go engine, shared IR, C/ES5 JS/Z-code/Glulx compilers, CLI, Web/MUD servers, WASM, encryptor, linter, LSP, conformance tests |
 | `interactive-fiction/if-website/` | Yes | Hugo documentation site (`content/docs/`, `static/grammars/`, `static/if.tmLanguage.json`) |
-| `interactive-fiction/if-vscode/` | Yes | VS Code extension (`syntaxes/if.tmLanguage.json`, bundled `bin/if-lsp`, `update.sh`) |
+| `interactive-fiction/if-vscode/` | Yes | VS Code extension (`syntaxes/if.tmLanguage.json`, LSP client, `update.sh`; no bundled `if-lsp` — resolves workspace or `PATH` `if-lsp` / `if --lsp`) |
 | `interactive-fiction/if-zed/` | Yes | Zed extension (`tree-sitter-if/grammar.js`, `languages/if/`, `grammars/if.wasm`) |
 | `interactive-fiction/if-skill/` | Yes | Agent skills (`if-lang/SKILL.md`, `if-lang-dev/SKILL.md`) |
 
@@ -69,7 +69,7 @@ When adding or changing a language feature, word, prefix, or behavior, update **
 
 ### E. Editor Syntax Extensions (`if-vscode/`, `if-zed/`, `if-website/`)
 Whenever syntax, prefixes, keywords, or built-in words change, update **all** syntax definitions:
-- **VS Code (`if-vscode/`):** update `syntaxes/if.tmLanguage.json` (and `language-configuration.json` if needed), then rebuild `bin/if-lsp` and repackage via `if-vscode/update.sh` (or `./build.sh`).
+- **VS Code (`if-vscode/`):** update `syntaxes/if.tmLanguage.json` (and `language-configuration.json` if needed), then repackage via `if-vscode/update.sh` (`npx @vscode/vsce package`). No LSP binary is bundled; test against an installed `if`/`if-lsp` on `PATH` or in the workspace.
 - **Zed (`if-zed/`):** update `tree-sitter-if/grammar.js`, regenerate the parser / `grammars/if.wasm`, and update `languages/if/` queries (`highlights.scm`, `indents.scm`, `outline.scm`, `brackets.scm`, `config.toml`) as needed.
 - **Website grammar mirror (`if-website/`):** sync `static/if.tmLanguage.json` and `static/grammars/if.tmLanguage.json`.
 
@@ -104,7 +104,7 @@ go test -C if-lang -v ./pkg/conformance/...
 # Race detector (mandatory for MUD, state cache, or concurrency changes)
 go test -C if-lang -race ./...
 
-# Build all targets (runs tests, builds if, if-lsp -> if-vscode/bin/, cli, server, mud, encrypt, zcode, glulx, c, js)
+# Build all targets (runs tests, builds if, if-lsp, cli, server, mud, encrypt, zcode, glulx, c, js)
 ./build.sh
 
 # Verify embedded & WASM targets when touching FS, storage, web, or encryption code
