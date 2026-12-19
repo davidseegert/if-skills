@@ -33,7 +33,7 @@ Use this checklist whenever modifying `if-lang` syntax, built-in words, runtime 
 
 1. **Zero external Go dependencies:** Go standard library only in `if-lang/`. Never add third-party modules to `go.mod`.
 2. **Vanilla JS/CSS only:** No frontend frameworks or npm build pipelines in `pkg/web/` or `pkg/wasm/`.
-3. **Human-readable plain-text state:** Persist game state as inspectable key-value `.if` files (`save/<game>/_current.if`).
+3. **Human-readable plain-text state:** Persist named saves and inspectable game state as key-value `.if` files (`save/<game>/_current.if` in dev/debug and persistent session modes; normal production CLI active state uses `MemoryStorage`/`HybridStorage` in RAM while save slots remain on disk).
 4. **Clean formatting & test fixtures:** Run `gofmt` on all edited Go files. Never leave `data_test/` or `save_test/` mutated after tests.
 
 ---

@@ -9,7 +9,7 @@ description: >-
 
 # `if-lang` Scripting Guide
 
-`if-lang` is a line-oriented, indentation-sensitive DSL backed by a right-to-left Forth-like value stack and plain-text state persistence (`save/<game>/_current.if`).
+`if-lang` is a line-oriented, indentation-sensitive DSL backed by a right-to-left Forth-like value stack and plain-text state persistence (named save slots always persist; active `_current.if` is written on disk in dev/debug and persistent session modes, while normal production CLI play keeps active state in RAM).
 
 ---
 
@@ -24,7 +24,7 @@ data/
 ├── commands.if           # Global player commands (or commands/<cmd>.if)
 ├── aliases.if            # Synonym groups separated by blank lines (or aliases/*.if)
 ├── variables.if          # Global persistent variables ($ name value)
-├── config.if             # Engine settings ($ _start_room, $ _prompt, etc.)
+├── config.if             # Engine settings ($ _start_room, $ _prompt, $ _status, etc.)
 ├── words.if / words/     # Global custom ^ words & ^ _... lifecycle hooks (filenames organizational)
 └── server/               # Custom web UI (index.html, CSS, images, audio)
 ```
@@ -169,7 +169,7 @@ Declare persistent defaults with `$ name value` (top-level `variables.if`, room 
 **Read-only system variables (`$_*`):**
 - `$_room` (current room, e.g. `#kitchen`), `$_object` (`@name` of the object whose command is executing — the self-reference for inherited `< parent`/`_object` templates, e.g. `: player_take $_object`), `$_name` (context display name: active object `_name` inside object context, else room `_name`; empty outside context; falls back to humanized canonical id), `$_room_name` / `$_object_name` (current room / active object display names; empty object name outside object context), `$_location` (parent pointer: `_inventory`, `#room`, `#_hidden`, or another object `@parent`/`#room@parent`; only meaningful for `@obj$_location`. Declare a starting parent with `$ _location @chest` in the object definition — state written by movement words overrides it. Scope follows the chain transitively and stops at closed containers (`$open false`); declare `$ _location` on instances, not `<` templates), `$_amount` (inventory count), `$_taken` (`"true"` if ever taken), `$_mud` (`"true"` / `"false"`), `$_go`, `$_js`, `$_c`, `$_z`, `$_glulx` (read-only target flags; exactly one of `$_go`/`$_js`/`$_c`/`$_z`/`$_glulx`/`$_mud` is `"true"` — `$_mud` wins over `$_go` in MUD mode), `$_input` (trimmed raw input line for the current turn), `$_focus` (last explicitly referenced object, used as a late fallback when a follow-up command omits the object; cleared on room changes).
 - **Display-name metadata:** declare `$ _name "Player Label"` in a room or object definition (objects inherit through `< parent` and implicit `_object`; unset/empty falls back to humanized canonical id, e.g. `@silver_key` → `silver key`, `#dorfplatz` → `dorfplatz`). Never persisted as state and never affects parsing/matching/state keys. Explicit reads: `@obj$_name`, `#room$_name`, `#room@obj$_name`. Inventory, container contents, ambiguity/near-miss labels use display names. Conformance: `27_display_names`.
-- Config keys in `config.if`: `_id` (stable game identifier, sanitized; defaults to an 8-character hash when unset; available as `$_id` and used as browser storage namespace `if:<id>:...`), `_start_room` (`"#_main"`), `_language` (`"EN"`), `_prompt` (`"> "`), `_tags` (`true`; `$ _tags false` or `--tags=false` strips all `<# ... #>` output commands). All `_message_*` keys (`_message_unknown_command`, `_message_empty_input`, `_message_inventory_empty`, `_message_inventory_header`, `_message_contents_empty`, `_message_current_room`, `_message_mud_disabled`, `_message_object_not_found`, `_message_cant_do_that`, `_message_missing_object`, `_message_ambiguous`) are **silent when unset** — the engine has no built-in defaults; starter `config.if` files declare English wording. Values are executable one-line `.if` text (`..` glue, `$_room`, `&_command`/`&_object`/`&_objects` temps) or a `~word` reference (e.g. `$ _message_ambiguous ~on_ambiguous` running a `^ on_ambiguous` word from `words.if` / `words/*.if`; inside it, the `ambiguous_objects` word pushes the tied objects). Near-miss messages (`kick duck` → cant-do, `take dragon` → object-not-found, bare `take` → missing-object) fall back to `_message_unknown_command` when unset.
+- Config keys in `config.if`: `_id` (stable game identifier, sanitized; defaults to an 8-character hash when unset; available as `$_id` and used as browser storage namespace `if:<id>:...`), `_start_room` (`"#_main"`), `_language` (`"EN"`), `_prompt` (`"> "`), `_tags` (`true`; `$ _tags false` or `--tags=false` strips all `<# ... #>` output commands), `_status` (unset/`false`; on C89/Go plain-text targets set `true` to print `^ _status` as a regular line before each prompt; Z-Machine/Glulx/JS always use native status destinations when `^ _status` exists). All `_message_*` keys (`_message_unknown_command`, `_message_empty_input`, `_message_inventory_empty`, `_message_inventory_header`, `_message_contents_empty`, `_message_current_room`, `_message_mud_disabled`, `_message_object_not_found`, `_message_cant_do_that`, `_message_missing_object`, `_message_ambiguous`) are **silent when unset** — the engine has no built-in defaults; starter `config.if` files declare English wording. Values are executable one-line `.if` text (`..` glue, `$_room`, `&_command`/`&_object`/`&_objects` temps) or a `~word` reference (e.g. `$ _message_ambiguous ~on_ambiguous` running a `^ on_ambiguous` word from `words.if` / `words/*.if`; inside it, the `ambiguous_objects` word pushes the tied objects). Near-miss messages (`kick duck` → cant-do, `take dragon` → object-not-found, bare `take` → missing-object) fall back to `_message_unknown_command` when unset.
 
 ---
 
@@ -202,13 +202,16 @@ Declare persistent defaults with `$ name value` (top-level `variables.if`, room 
 - Resolution order: (1) visible/moved-in objects in room, (2) objects in `_inventory`, (3) room commands, (4) `commands/` / `commands.if`.
 - Room lifecycle hooks use `^ _enter` and `^ _exit` (not `!`). `^ _enter` runs before the room body on game start/reset and `goto`; `^ _exit` runs on the old room before `goto` switches rooms.
 - Stack multiple `!` lines to share one handler body.
+- Declare optional literal words after a comma (same comma syntax as object optional adjectives): `! hang <object$item>, up` matches `hang cloak`, `hang cloak up`, and `hang up cloak`. Each optional word is independently optional, works with stacked `!`, placeholders, and `@obj` refs, and a matched optional word increases specificity; under strict `ignore.if` it is consumed when present. Up to 8 optional words per header. Identical in Go + C/JS/Z-code/Glulx (conformance `40_optional_command_words`).
 - Name a specific object in a pattern with `@obj` or `#room@obj`; the token expands to all stacked `@` header names, so `! take @regenschirm` also matches `take brolly`. `@obj` takes the first match (current room → `objects/` → other rooms); `#room@obj` is exact. This is name expansion only (the object need not be present); use `<object$var>` for "whichever accessible object". Use it from room/global commands or for a *different* object — a command inside `@ name` already covers all its names. Identical in Go + C/JS/Z-code/Glulx (conformance `21_object_ref_commands`).
-- Capture dynamic arguments with `<number$var>`, `<word$var>`, `<object$var>`, and `<text$var>` (remaining unused tokens joined with single spaces):
+- Capture dynamic arguments with `<number$var>`, `<word$var>`, `<object$var>`, and `<text$var>` (remaining unused tokens joined with single spaces). Use `<text>` or its shorthand `_` for an anonymous remainder placeholder that discards the captured words (other anonymous types: `<object>`, `<word>`, `<number>`, `<float>`):
   ```if
   ! buy <number$qty> <word$item>
       You ask for $qty $item .. .
   ! sayto <object$target> <text$msg>
       You say to $target .. : "$msg"
+  ! explain <object$item> _
+      Explained.
   ```
 
 ### Aliases (`aliases.if`)
@@ -222,6 +225,8 @@ examine
 inspect
 x
 ```
+
+Alias groups also support contiguous phrase aliases (`look at` under `examine`) and separable/split aliases written `first _ last` (`mach _ auf` under `oeffne`, `greife _ an` under `angreifen`): the first and last tokens are rewritten to the canonical word while tokens between them are preserved.
 
 ---
 
@@ -258,7 +263,7 @@ x
 
 ## 8. Callbacks & Output Tags
 
-- **Callbacks (`data/words.if` / `data/words/*.if`):** Leading-underscore `^` headers (engine-only, non-callable from scripts): `^ _load`, `^ _before_input`, `^ _after_input`, `^ _before_output`, `^ _after_output`, `^ _before_known_command`, `^ _after_known_command`, `^ _before_unknown_command`, `^ _after_unknown_command`.
+- **Callbacks (`data/words.if` / `data/words/*.if`):** Leading-underscore `^` headers (engine-only, non-callable from scripts): `^ _load`, `^ _status`, `^ _before_input`, `^ _after_input`, `^ _before_output`, `^ _after_output`, `^ _before_known_command`, `^ _after_known_command`, `^ _before_unknown_command`, `^ _after_unknown_command`. `^ _status` renders natively on Z-Machine/Glulx, via host `onStatus` on JS, and as a regular line on C/Go only when `config.if` sets `$ _status true` (otherwise skipped); keep it to one short line and never use input/choices inside it.
 - **Preformatted lines** (`|` prefix, after any structural indentation): everything after the `|` prints verbatim — leading whitespace is literal (not structure), a bare `\|` prints a blank line, content is never parsed as directives/objects/commands. The marker's indentation decides placement (e.g. inside a `?` branch like any other line). `$vars` still interpolate per token; `..` glue and `\n` escapes are not processed. Use for ASCII maps/tables/aligned text. Use paired `<# fixed #>` / `<# /fixed #>` presentation tags for monospace styling.
 - **Presentation tags** (inline or standalone; names are case-insensitive, spaces inside `<# ... #>` optional; closing tags restore the previous value of that channel; `<# style_reset #>` clears all styles/colours and open scopes):
   - Foreground: `black`, `red`, `green`, `yellow`, `blue`, `magenta`, `cyan`, `white`, `lightgray`, `mediumgray`, `darkgray`, `color_default`
