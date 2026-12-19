@@ -6,7 +6,7 @@ Agent Skills for the [`if-lang`](https://github.com/davidseegert/if-lang) Intera
 
 | Skill | Path | Purpose |
 | :--- | :--- | :--- |
-| **`if-lang`** | [`if-lang/SKILL.md`](if-lang/SKILL.md) | Language guide & reference for agents authoring `.if` games (project layout, prefixes, right-to-left stack model & operand order, built-in words, scoping, objects/commands/aliases, control flow, callbacks, web control codes, and CLI workflow). |
+| **`if-lang`** | [`if-lang/SKILL.md`](if-lang/SKILL.md) | Language guide & reference for agents authoring `.if` games (project layout, prefixes, right-to-left stack model & operand order, built-in words, scoping, objects/commands/aliases, control flow, callbacks, output tags, and CLI workflow). |
 | **`if-lang-dev`** | [`if-lang-dev/SKILL.md`](if-lang-dev/SKILL.md) | Contributor guide for agents modifying `if-lang` itself, covering the multi-repository setup and mandatory parity across interpreter, C/ES5 JS/Z-code/Glulx compilers, CLI/Web/MUD/WASM targets, linter/LSP, VS Code & Zed syntax extensions, tests, `if-website` docs, and skills. |
 
 ## Usage

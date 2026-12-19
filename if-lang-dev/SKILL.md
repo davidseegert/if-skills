@@ -49,6 +49,7 @@ When adding or changing a language feature, word, prefix, or behavior, update **
 
 ### B. Shared IR & Compiled Targets (`if-lang/pkg/`)
 - **Shared IR:** `pkg/ir/` (`ast.go`, `loader.go`).
+- **Output command registry:** `pkg/tagreg/` (`tagreg.go`) — recognized `<# ... #>` presentation commands (palette, style flags, parsing helpers).
 - **ANSI C89 (`--c`):** `pkg/cgen/` (`compiler.go`, `runtime.go`) & `cmd/if-c/`.
 - **ES5 JavaScript (`--js`):** `pkg/jsgen/` (`compiler.go`, `runtime.go`, `cli.go`, `jsgen_test.go`) & `cmd/if-js/`.
 - **Z-machine (`--zcode`):** `pkg/zcode/` (`compiler.go`, `runtime.go`, `runtime_parser.go`, `asm.go`) & `cmd/if-zcode/`.
@@ -82,7 +83,7 @@ Whenever syntax, prefixes, keywords, or built-in words change, update **all** sy
 - Update `interactive-fiction/if-lang/MANUAL.md`.
 
 ### H. Agent Skills (`if-skill/`)
-- Update `interactive-fiction/if-skill/if-lang/SKILL.md` whenever user-facing syntax, built-in words, operand orders, variable scoping, placeholders, callbacks, control codes, or CLI flags change.
+- Update `interactive-fiction/if-skill/if-lang/SKILL.md` whenever user-facing syntax, built-in words, operand orders, variable scoping, placeholders, callbacks, output tags, or CLI flags change.
 - Update `interactive-fiction/if-skill/if-lang-dev/SKILL.md` whenever repository layout, compiler targets, or build/test workflows change.
 
 ---
