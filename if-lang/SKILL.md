@@ -47,10 +47,10 @@ Plain lines print directly with a trailing newline. Blocks use consistent leadin
 | `^` | Custom word definition (`^ name [&a] [<type&b>]`), lifecycle hook (`^ _enter`), or explicit call (`@obj^word`) | `^ heal &amount` |
 | `:` | Script line (clears current stack / word frame before running) | `: goto #kitchen` |
 | `;` | Script line (preserves current stack; useful for multi-value returns) | `; +` |
-| `?` | Conditional `if` block (runs indented lines if top of stack is `true`) | `? player_has @key` |
-| `~` | Line start: `else` (`~`) / `elseif` (`~ <cond>`); in expressions: word reference (`~word`, `~@obj^word`) | `~ = 1 $$door_open` / `: call ~heal` |
-| `%` | While loop (repeats indented block while condition is `true`) | `% > &hp 0` |
-| `%var` | Iterator loop over space-separated values or `a..b` ranges | `%i 1..3` / `%item "a" "b"` |
+| `?` | Conditional `if` block (condition evaluated on a fresh stack; runs indented lines if `true`) | `? player_has @key` |
+| `~` | Line start: `else` (`~`) / `elseif` (`~ <cond>`, evaluated on a fresh stack); in expressions: word reference (`~word`, `~@obj^word`) | `~ = 1 $$door_open` / `: call ~heal` |
+| `%` | While loop (condition evaluated on a fresh stack each check) | `% > &hp 0` |
+| `%var` | Iterator loop over space-separated values or `a..b` ranges (values evaluated on a fresh stack) | `%i 1..3` / `%item "a" "b"` |
 | `>` | Multiple-choice prompt with indented numbered/labeled options | `> What do you do?` |
 | `$` | Persistent variable declaration (`$ name value`) or inline reference (`$name`) | `$ gold 10` |
 | `&` | Temporary variable declaration (`& name value`), cleared each turn | `& roll 0` |
@@ -66,6 +66,9 @@ You have $gold .. coins!
 ## 3. Stack Execution Model & Critical Gotchas
 
 Script lines (`:` and `;`) evaluate tokens **from right to left** onto a typed string stack.
+
+- **Fresh stack per directive:** `:` clears the stack before running. `?`, `~ <cond>`, `%`, and `%var` also clear the stack before evaluating their condition/value expression (then pop the boolean or iterator values), so conditions cannot read leftover stack values—carry state between lines in `&`/`$` variables. `;` is the only script line that preserves the current stack (used for multi-line stack scripting inside `^` words).
+- **Own-stack expression blocks `( ... )`:** Evaluate a script sub-expression on a fresh frame and splice leftover results onto the parent stack (multiple results allowed; `()` is a no-op; nesting works). Examples: `: print + (+ 1 1) (+ 7 4)` → `13`, `: print + (dup 5)` → `10`, `: print (str_concat "a(b)" "!")` → `a(b)!`; quoted parens stay literal. Single-line only and valid in script/condition expressions (`:`/`;`, `?`/`~`, `%`/`%var`, choice conditions, `EXPECT`), not prose/raw/headers. Tokens evaluate right-to-left (source `)` opens frame, source `(` closes). Unmatched delimiters error before the line runs (lint `unmatched-paren`); `return`/`break`/`continue`/`yield` unwinds open frames and discards unfinished inner values—return computed values outside the block, e.g. `: return (+ 1 1)`.
 
 ### Operand Order (Read Left-to-Right Carefully)
 Because tokens are pushed right-to-left, binary words pop their **left** operand first (`a`) and **right** operand second (`b`):
@@ -144,8 +147,8 @@ Because tokens are pushed right-to-left, binary words pop their **left** operand
 
 ### Custom Words (`^`), References (`~`), `call`, and `word_of`
 Define reusable words with `^ name [params...]` in `words.if`, `words/*.if`, rooms (including `^ _enter` / `^ _exit`), or inside `@ objects` (inherited via `< parent` and the implicit `_object` fallback, overridable by child objects).
-- **Declared inputs & variadic `...`:** Declare fixed inputs with `&var` (any type) or `<type&var>` (`number`, `integer`/`int`, `float`, `string`/`text`, `boolean`/`bool`, `room`, `object`, `word`) on the `^` header. Append trailing `...` (`^ sum ...`, `^ head &a ...`) to move 0+ remaining items from the caller's current stack frame into the word's stack (resolved in caller context before binding fixed inputs). Lifecycle callbacks (`_load`, `_enter`, etc.) cannot declare inputs or `...`. Inside variadic words, use `;` to preserve the received items and `% < 0 stack_size` (not `% > stack_size 0`, since RPN pushes `0` first).
-- **Isolated stack:** Fixed-arity words run on their own empty stack frame (`:` clears only the word's stack, `;` keeps values across lines, leftovers append back onto caller stack); variadic words start with the caller frame's remaining items and keep outer caller frames isolated.
+- **Declared inputs & variadic `...`:** Declare fixed inputs with `&var` (any type) or `<type&var>` (`number`, `integer`/`int`, `float`, `string`/`text`, `boolean`/`bool`, `room`, `object`, `word`) on the `^` header. Append trailing `...` (`^ count_args ...`, `^ head &a ...`) to move 0+ remaining items from the caller's current stack frame into the word's stack (resolved in caller context before binding fixed inputs). Lifecycle callbacks (`_load`, `_enter`, etc.) cannot declare inputs or `...`. Inside variadic words, use `;` to preserve received items; `?`, `~`, `%`, and `%var` clear the stack before evaluation, so they cannot inspect the received `...` items—use `;` lines (e.g. `; set &n stack_size` or `; + &x`) for direct stack operations and keep cross-line state in `&` variables.
+- **Isolated stack:** Fixed-arity words run on their own empty stack frame (`:` clears only the word's stack, `;` keeps values across lines, leftovers append back onto caller stack); variadic words start with the caller frame's remaining items and keep outer caller frames isolated. `?`, `~`, `%`, and `%var` also clear the current word stack before evaluating their expressions.
 ```if
 ' data/words.if  (usage: : add_gold 5)
 ^ add_gold <number&amt>
@@ -305,7 +308,7 @@ TEST ada_bread_job
 - `:`, `;`, `$`, `&` lines **arrange** state with normal script words (their output is discarded); `%` blocks are fed to the interpreter whole.
 - `INPUT <text>` feeds one player turn through the normal pipeline. If the turn blocks on a choice menu (`>` prompt), the next `INPUT` line answers it (by number, label, or text; invalid answers re-prompt), mirroring stdin lines in the CLI — only `OUTPUT`/`EXPECT` lines may intervene between the triggering and answering `INPUT`.
 - `OUTPUT <text>` asserts the output since the previous `INPUT` contains the text, in order (moving cursor). Bare `OUTPUT` collects following deeper-indented lines, one check per line.
-- `EXPECT <condition>` evaluates a stack condition exactly like a `?` line (right-to-left, must push a boolean), e.g. `EXPECT = 12 $$gold`, `EXPECT player_has @bread`. Failures report line number, condition, and values of mentioned `$variables`.
+- `EXPECT <condition>` evaluates a stack condition exactly like a `?` line (right-to-left on a fresh stack, must push a boolean), e.g. `EXPECT = 12 $$gold`, `EXPECT player_has @bread`. Failures report line number, condition, and values of mentioned `$variables`.
 - `?` / `~` at any level conditionally gate arrange/input/output/expect lines; a new `?` starts a new chain, `~` continues it.
 - Unlike `.if`, plain text is **not** allowed at test level — only special lines are (game text appears only as `OUTPUT` payload or inside `%` arrange blocks). Use `'` comments for annotation; any other plain line fails the test.
 - First failure stops its test; other tests still run. `--test` runs the Go engine only — multi-backend verification lives in the engine repo's conformance suite (`testdata/conformance/`).
