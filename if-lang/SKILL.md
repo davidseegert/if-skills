@@ -78,7 +78,7 @@ Because tokens are pushed right-to-left, binary words pop their **left** operand
   - `: print / 10 2` → `10 / 2` = `5`.
 - `>`, `<`, `>=`, `<=`: compute **`left op right`**:
   - `? >= $$gold 3` → `$$gold >= 3`.
-- `random`, `input_number`, `input_float`: order-independent (engine swaps if `min > max`), inclusive.
+- `random`: order-independent (engine swaps if `min > max`), inclusive.
 
 ### Strict Type Rules
 - **Rooms** must have `#`: `: goto #hallway`
@@ -139,11 +139,7 @@ Because tokens are pushed right-to-left, binary words pop their **left** operand
 | | `object_children` | `%item object_children @obj` | Pushes all direct-child refs (first on top); `%var` pops the whole stack into its snapshot, so e.g. take-all works with `: player_take $item` in the body. No array type needed. Bare name = stack (default) |
 | | `objects_here` | `%item objects_here` | Pushes direct occupants of the current room (state-placed, authored default, room-local), first on top, sorted by display name |
 | **MUD** | `mud_*` | `mud_say`, `mud_emote`, `mud_whisper`, `mud_give`, `mud_online`, `mud_login`, `mud_logout`, `mud_create_user`, `mud_delete_user`, `mud_change_username`, `mud_change_password` | Multiplayer script words |
-| **Input** | `input` | `input` → `<string>` | Reads full line (quoted string) |
-| | `input_word` | `input_word` → `<word>` | Loops until single word entered |
-| | `input_number` | `input_number <min> <max>` → `<int>` | Loops until integer in `[min, max]` |
-| | `input_float` | `input_float <min> <max>` → `<num>` | Loops until float in `[min, max]` |
-| | `input_password` | `input_password` → `<hash>` | Masked input; pushes hashed string |
+| **Input** | `> <type$var>` | `> <text$name> Prompt` / `> <word&w> Prompt` | Pauses and reads input into `$var`/`&var` (`text`, `word`, `number`, `float`, `password`); numeric types accept optional `:min..max` range (e.g. `> <number&n:1..10>`). `password` masks input and stores a SHA-512 prehash. |
 
 ### Custom Words (`^`), References (`~`), `call`, and `word_of`
 Define reusable words with `^ name [params...]` in `words.if`, `words/*.if`, rooms (including `^ _enter` / `^ _exit`), or inside `@ objects` (inherited via `< parent` and the implicit `_object` fallback, overridable by child objects).
@@ -286,7 +282,7 @@ Alias groups also support contiguous phrase aliases (`look at` under `examine`) 
 
 1. **Scaffold:** `if --new mygame`
 2. **Validate statically:** `if --check mygame` (verifies `#room` targets, `@object` / `< parent` definitions, unknown words, stack underflows, read-only `$_` writes, orphan `~`, and `!` placeholders).
-3. **Playtest:** `if -game mygame` (CLI) or `if --server -game mygame` (web UI). Dev builds support `--debug` for live `$var` inspection, `#room` teleporting, and `_stack`.
+3. **Playtest:** `if -game mygame` (CLI) or `if --server -game mygame` (web UI). Dev builds support `--debug` for live `$var` inspection, `#room` teleporting, and `_stack`; `--debug` is refused at startup for encrypted (embedded) games, so debug the plain `data/` source instead.
 4. **Test:** `if --test -game mygame` runs all `.iftest` files found recursively in the `test/` folder next to `data/` (override with `--test-dir <dir>` or a positional file/folder). Exit code `0` = all passed, `1` = any failure. See "Story tests (`.iftest`)" below.
 5. **Compile (optional):** `if --zcode`, `if --glulx`, `if --c`, or `if --js` (ES5 UMD JS + optional bundled HTML).
 
