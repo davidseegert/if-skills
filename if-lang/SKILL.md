@@ -250,9 +250,9 @@ Alias groups also support contiguous phrase aliases (`look at` under `examine`) 
 %i 1..3
     Step $i
 
-' Multiple-choice menu (supports conditional `? <cond>` and `0` auto-numbering; skips if 0 visible)
+' Multiple-choice menu (supports conditional `? <cond>`, `0` auto-numbering, and `0.<id>` hidden stable values; skips if 0 visible)
 > What do you ask?
-    0 Ask about the key ? player_has @rusty_key
+    0.ask_key Ask about the key ? player_has @rusty_key
         "Check the well," he whispers.
     0 Leave
         You step back.
