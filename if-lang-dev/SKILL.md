@@ -59,7 +59,7 @@ When adding or changing a language feature, word, prefix, or behavior, update **
 ### C. Runtime & Deployment Modes
 - **CLI & Embedded (`-tags embedded`):** `pkg/cli/`, `cmd/if-cli/`, `pkg/engine/fs_embedded.go`, `pkg/encrypt/`.
 - **Single-Player Web Server:** `pkg/server/`, `pkg/web/` (`handler.go`, `static/if.js`, `static/index.html`).
-- **Multiplayer MUD:** `pkg/mudserver/`, `pkg/mudclient/`, `pkg/engine/mud_commands.go` — verify thread safety, file locking, and per-user state isolation (`storage` / `MudManager`).
+- **Multiplayer MUD:** `pkg/mudserver/`, `pkg/mudclient/`, `pkg/engine/mud_commands.go`, `pkg/engine/shared_state.go`, `pkg/engine/world_store.go` — verify thread safety, turn serialization (`LockTurn`), `_world/` sharding, and per-user state isolation (`storage` / `MudManager`).
 - **WebAssembly (WASM):** `cmd/if-wasm/`, `pkg/wasm/`, `pkg/engine/storage_wasm.go` (build via `interactive-fiction/wasm.sh`).
 - **Unified Dev Binary (`-tags dev`):** `cmd/if/`, `pkg/engine/dev_on.go`, `pkg/engine/dev_off.go`.
 
